@@ -1,6 +1,9 @@
 name: Custom Linux Build
 
 on:
+  push:
+    branches:
+      - custom
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
