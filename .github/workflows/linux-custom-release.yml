@@ -82,5 +82,5 @@ jobs:
             --title "Custom Linux build ${{ github.run_number }}" \
             --notes "Automated build from custom branch" \
             apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.AppImage \
-            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.blockmap \
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.deb \
             apps/desktop/.desktop-build/targets/linux-x64/artifacts/stable-linux.yml
