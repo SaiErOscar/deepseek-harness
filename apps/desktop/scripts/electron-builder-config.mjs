@@ -272,8 +272,10 @@ export function createElectronBuilderConfig(
       icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
       category: 'Development',
       maintainer: 'SaiErOscar <SaiErOscar.314@outlook.com>',
-      packageName: 'deepseek-harness',
       target: ['AppImage', 'deb'],
+    },
+    deb: {
+      packageName: 'deepseek-harness',
     },
     nsis: {
       uninstallDisplayName: '${productName}',
