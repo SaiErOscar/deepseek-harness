@@ -163,6 +163,24 @@ function httpsOrigin(value, name) {
  * @throws {Error} When the test deployment lacks a valid HTTPS origin or a 32-character lowercase hexadecimal release ID.
  */
 export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
+  const custom = env.DSH_CUSTOM_UPDATE_URL?.trim()
+  if (custom) {
+    const parsed = new URL(custom)
+    if (parsed.protocol !== 'https:') {
+      throw new Error('DSH_CUSTOM_UPDATE_URL must use HTTPS')
+    }
+    const channel = resolveDesktopUpdateChannel(env)
+    const publicUrl = custom.endsWith('/') ? custom : `${custom}/`
+    return {
+      environment: 'test',
+      channel,
+      target: resolveDesktopAutoUpdateTarget(platform, arch),
+      origin: parsed.origin,
+      publicUrl,
+      keyPrefix: '',
+      binaryKeyPrefix: '',
+    }
+  }
   const channel = resolveDesktopUpdateChannel(env)
   const environment = resolveDesktopAutoUpdateEnvironment(env)
   const target = resolveDesktopAutoUpdateTarget(platform, arch)

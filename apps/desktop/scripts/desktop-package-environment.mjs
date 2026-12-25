@@ -127,7 +127,7 @@ export function validateDesktopPackageEnvironment(environment, target, options =
   resolveDesktopAppId(environment)
   resolveNpmRegistry(environment)
   if (target.platform === 'linux') {
-    if (!options.unsigned) {
+    if (!options.unsigned && !environment.DSH_CUSTOM_UPDATE_URL) {
       resolveDesktopPolicyEnvironment(environment)
       resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
     }
