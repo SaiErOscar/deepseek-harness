@@ -5,7 +5,8 @@ on:
     branches:
       - custom
   schedule:
-    - cron: "0 3 * * *"
+    # Poll upstream every 10 minutes; GitHub cannot trigger on another repository's push directly.
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -29,33 +30,57 @@ jobs:
         with:
           ref: custom
           fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: true
+
+      - name: Sync upstream master
+        id: upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B custom
+          git remote add upstream https://github.com/deepseek-ai/deepseek-harness.git
+          git fetch upstream master --tags
+          BEFORE=$(git rev-parse HEAD)
+          # Prefer our custom edits when upstream touches the same lines.
+          git merge --no-edit -X ours upstream/master
+          AFTER=$(git rev-parse HEAD)
+          CHANGED=false
+          if [ "$BEFORE" != "$AFTER" ] || [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            CHANGED=true
+          fi
+          if [ "$BEFORE" != "$AFTER" ]; then
+            # GITHUB_TOKEN may not push workflow-file edits; keep this fork's workflows.
+            git checkout "$BEFORE" -- .github/workflows
+            if ! git diff --cached --quiet; then
+              git commit --amend --no-edit
+            fi
+            git push origin HEAD:custom
+          fi
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "sync: before=$BEFORE after=$(git rev-parse HEAD) changed=$CHANGED"
 
       - name: Free disk space
+        if: steps.upstream.outputs.changed == 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android
           sudo rm -rf /opt/ghc /usr/local/share/boost
           sudo rm -rf /opt/hostedtoolcache/CodeQL
           df -h /
 
-      - name: Merge upstream master
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream https://github.com/deepseek-ai/deepseek-harness.git
-          git fetch upstream master --tags
-          git merge --no-edit upstream/master
-
       - name: Setup pnpm
+        if: steps.upstream.outputs.changed == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js
+        if: steps.upstream.outputs.changed == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "24.22.3"
           cache: pnpm
 
       - name: Compute build version
+        if: steps.upstream.outputs.changed == 'true'
         run: |
           node <<'NODE'
           const fs = require('node:fs')
@@ -71,26 +96,31 @@ jobs:
           NODE
 
       - name: Write Linux packaging env
+        if: steps.upstream.outputs.changed == 'true'
         run: |
           printf "DSH_DESKTOP_APP_ID=com.example.dshcustom\n" > apps/desktop/.env.linux
 
       - name: Install dependencies
+        if: steps.upstream.outputs.changed == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Build Linux AppImage
+      - name: Build Linux AppImage and deb
+        if: steps.upstream.outputs.changed == 'true'
         run: pnpm run package:desktop:linux:x64
 
       - name: Show artifacts
+        if: steps.upstream.outputs.changed == 'true'
         run: ls -lh apps/desktop/.desktop-build/targets/linux-x64/artifacts
 
       - name: Publish GitHub Release
+        if: steps.upstream.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: custom-linux-${{ github.run_number }}
           target_commitish: custom
           name: Custom Linux build ${{ github.run_number }}
           body: |
-            Automated build from the `custom` branch.
+            Automated build from the `custom` branch, synced with upstream.
           make_latest: true
           files: |
             apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.AppImage
