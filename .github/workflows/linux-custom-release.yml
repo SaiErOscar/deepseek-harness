@@ -63,6 +63,21 @@ jobs:
           node-version: "24.22.3"
           cache: pnpm
 
+      - name: Compute build version
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs')
+          const product = JSON.parse(fs.readFileSync('apps/desktop/package.json', 'utf8')).version
+          const now = new Date()
+          const date = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`
+          const run = process.env.GITHUB_RUN_NUMBER
+          const buildVersion = product.includes('-')
+            ? `${product}.${date}.${run}`
+            : `${product.replace(/(\d+\.\d+\.\d+)$/, '$1-test')}.${date}.${run}`
+          fs.appendFileSync(process.env.GITHUB_ENV, `DSH_DESKTOP_BUILD_VERSION=${buildVersion}\n`)
+          console.log(`build version: ${buildVersion}`)
+          NODE
+
       - name: Write Linux packaging env
         run: |
           printf "DSH_DESKTOP_APP_ID=com.example.dshcustom\n" > apps/desktop/.env.linux
@@ -77,13 +92,15 @@ jobs:
         run: ls -lh apps/desktop/.desktop-build/targets/linux-x64/artifacts
 
       - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "custom-linux-${{ github.run_number }}" \
-            --latest \
-            --title "Custom Linux build ${{ github.run_number }}" \
-            --notes "Automated build from custom branch" \
-            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.AppImage \
-            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.deb \
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: custom-linux-${{ github.run_number }}
+          target_commitish: custom
+          name: Custom Linux build ${{ github.run_number }}
+          body: |
+            Automated build from the `custom` branch.
+          make_latest: true
+          files: |
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.AppImage
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.deb
             apps/desktop/.desktop-build/targets/linux-x64/artifacts/stable-linux.yml

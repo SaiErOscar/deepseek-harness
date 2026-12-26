@@ -270,13 +270,14 @@ export function createElectronBuilderConfig(
       syncDesktopName: true,
       executableName: 'deepseek-harness',
       executableArgs: [],
-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
+      icon: fileURLToPath(new URL('../resources/icons', import.meta.url)),
       category: 'Development',
       maintainer: 'SaiErOscar <SaiErOscar.314@outlook.com>',
       target: ['AppImage', 'deb'],
     },
     deb: {
       packageName: 'deepseek-harness',
+      afterInstall: fileURLToPath(new URL('./linux-after-install.sh', import.meta.url)),
     },
     nsis: {
       uninstallDisplayName: '${productName}',
