@@ -1,0 +1,128 @@
+name: Custom Linux Build
+
+on:
+  push:
+    branches:
+      - custom
+  schedule:
+    # Poll upstream every 10 minutes; GitHub cannot trigger on another repository's push directly.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-linux-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DSH_GATE_CONCURRENCY: "1"
+      DSH_DESKTOP_UPDATE_CHANNEL: stable
+      DSH_CUSTOM_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
+    steps:
+      - name: Checkout custom branch
+        uses: actions/checkout@v4
+        with:
+          ref: custom
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Sync upstream master
+        id: upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B custom
+          git remote add upstream https://github.com/deepseek-ai/deepseek-harness.git
+          git fetch upstream master --tags
+          BEFORE=$(git rev-parse HEAD)
+          # Prefer our custom edits when upstream touches the same lines.
+          git merge --no-edit -X ours upstream/master
+          AFTER=$(git rev-parse HEAD)
+          CHANGED=false
+          if [ "$BEFORE" != "$AFTER" ] || [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            CHANGED=true
+          fi
+          if [ "$BEFORE" != "$AFTER" ]; then
+            # GITHUB_TOKEN may not push workflow-file edits; keep this fork's workflows.
+            git checkout "$BEFORE" -- .github/workflows
+            if ! git diff --cached --quiet; then
+              git commit --amend --no-edit
+            fi
+            git push origin HEAD:custom
+          fi
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "sync: before=$BEFORE after=$(git rev-parse HEAD) changed=$CHANGED"
+
+      - name: Free disk space
+        if: steps.upstream.outputs.changed == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android
+          sudo rm -rf /opt/ghc /usr/local/share/boost
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Setup pnpm
+        if: steps.upstream.outputs.changed == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        if: steps.upstream.outputs.changed == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+          cache: pnpm
+
+      - name: Compute build version
+        if: steps.upstream.outputs.changed == 'true'
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs')
+          const product = JSON.parse(fs.readFileSync('apps/desktop/package.json', 'utf8')).version
+          const now = new Date()
+          const date = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`
+          const run = process.env.GITHUB_RUN_NUMBER
+          const buildVersion = product.includes('-')
+            ? `${product}.${date}.${run}`
+            : `${product.replace(/(\d+\.\d+\.\d+)$/, '$1-test')}.${date}.${run}`
+          fs.appendFileSync(process.env.GITHUB_ENV, `DSH_DESKTOP_BUILD_VERSION=${buildVersion}\n`)
+          console.log(`build version: ${buildVersion}`)
+          NODE
+
+      - name: Write Linux packaging env
+        if: steps.upstream.outputs.changed == 'true'
+        run: |
+          printf "DSH_DESKTOP_APP_ID=com.example.dshcustom\n" > apps/desktop/.env.linux
+
+      - name: Install dependencies
+        if: steps.upstream.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux AppImage and deb
+        if: steps.upstream.outputs.changed == 'true'
+        run: pnpm run package:desktop:linux:x64
+
+      - name: Show artifacts
+        if: steps.upstream.outputs.changed == 'true'
+        run: ls -lh apps/desktop/.desktop-build/targets/linux-x64/artifacts
+
+      - name: Publish GitHub Release
+        if: steps.upstream.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: custom-linux-${{ github.run_number }}
+          target_commitish: custom
+          name: Custom Linux build ${{ github.run_number }}
+          body: |
+            Automated build from the `custom` branch, synced with upstream.
+          make_latest: true
+          files: |
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.AppImage
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/*.deb
+            apps/desktop/.desktop-build/targets/linux-x64/artifacts/stable-linux.yml
