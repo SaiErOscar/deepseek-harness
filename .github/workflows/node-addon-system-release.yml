@@ -91,6 +91,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
+
   pack:
     name: Pack npm tarballs
     needs: build-prebuilds
