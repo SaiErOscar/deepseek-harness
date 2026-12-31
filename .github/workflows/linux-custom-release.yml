@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - custom
+      - master
   schedule:
     # Poll upstream every 10 minutes; GitHub cannot trigger on another repository's push directly.
     - cron: "4,14,24,34,44,54 * * * *"
